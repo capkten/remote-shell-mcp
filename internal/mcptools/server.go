@@ -12,6 +12,7 @@ import (
 	"github.com/mark3labs/mcp-go/server"
 	toon "github.com/toon-format/toon-go"
 
+	"github.com/jaenster/remote-shell-mcp/internal/control"
 	"github.com/jaenster/remote-shell-mcp/internal/dockerx"
 	"github.com/jaenster/remote-shell-mcp/internal/sshx"
 	"github.com/jaenster/remote-shell-mcp/internal/state"
@@ -40,11 +41,12 @@ func ParseFormat(s string) (OutputFormat, error) {
 }
 
 type State struct {
-	SSH    *sshx.Manager
-	Docker *dockerx.Manager
-	Store  *state.Store
-	Log    *slog.Logger
-	Format OutputFormat // json (default) or toon
+	Control *control.Service
+	SSH     *sshx.Manager
+	Docker  *dockerx.Manager
+	Store   *state.Store
+	Log     *slog.Logger
+	Format  OutputFormat // json (default) or toon
 
 	flushStartOnce sync.Once
 	flushReqCh     chan struct{} // capacity 1; coalesced "please flush" signal
@@ -152,6 +154,9 @@ func Build(st *State, name, version string) *server.MCPServer {
 	RegisterDocker(srv, st)
 	RegisterDockerShell(srv, st)
 	RegisterMeta(srv, st)
+	if st.Control != nil {
+		RegisterControl(srv, st)
+	}
 	return srv
 }
 

@@ -4,14 +4,14 @@
 # MCP clients (Claude Code, Claude Desktop, Codex CLI).
 #
 # Usage:
-#   curl -fsSL https://raw.githubusercontent.com/jaenster/remote-shell-mcp/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/capkten/remote-shell-mcp/main/install.sh | sh
 #   curl -fsSL https://.../install.sh | sh -s -- --no-setup       # skip the MCP-client wiring
 #   curl -fsSL https://.../install.sh | sh -s -- --version v0.1.0 # pin a release
 #   curl -fsSL https://.../install.sh | sh -s -- --dir /usr/local/bin
 
 set -euo pipefail
 
-REPO="jaenster/remote-shell-mcp"
+REPO="capkten/remote-shell-mcp"
 VERSION="latest"
 INSTALL_DIR=""
 RUN_SETUP=1

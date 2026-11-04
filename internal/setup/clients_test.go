@@ -251,6 +251,7 @@ func TestContinueSkipsWhenOnlyYAMLPresent(t *testing.T) {
 	// Point Continue at our temp dir by overriding HOME (Continue.ConfigPath
 	// reads it via os.UserHomeDir). We restore at the end so we don't poison
 	// other tests in the package.
+	t.Setenv("USERPROFILE", filepath.Dir(dir))
 	origHome := os.Getenv("HOME")
 	t.Cleanup(func() { _ = os.Setenv("HOME", origHome) })
 	_ = os.Setenv("HOME", filepath.Dir(dir))

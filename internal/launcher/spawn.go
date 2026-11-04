@@ -51,12 +51,10 @@ func EnsureDaemonAt(handlePath, daemonBinary string, extraArgs []string) (daemon
 		return h, nil
 	}
 
-	// Slow path: clean up stale state and spawn fresh.
-	if err := killStaleDaemon(lockPath, handlePath); err != nil {
-		// Best-effort cleanup; spawn will fail loudly if the port really is
-		// still busy.
-		_ = err
-	}
+	// Never kill a PID from a stale file: it may have been reused. The OS lock
+	// arbitrates startup. Custom handles must spawn into the same state directory.
+	extraArgs = append(extraArgs, "-handle", handlePath, "-lock", lockPath, "-state", filepath.Join(filepath.Dir(handlePath), "state.json"))
+
 	return spawnDaemon(daemonBinary, extraArgs, handlePath)
 }
 

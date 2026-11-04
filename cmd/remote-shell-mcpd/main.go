@@ -15,9 +15,12 @@ import (
 
 	"github.com/mark3labs/mcp-go/server"
 
+	"github.com/jaenster/remote-shell-mcp/internal/console"
+	"github.com/jaenster/remote-shell-mcp/internal/control"
 	"github.com/jaenster/remote-shell-mcp/internal/daemon"
 	"github.com/jaenster/remote-shell-mcp/internal/dockerx"
 	"github.com/jaenster/remote-shell-mcp/internal/mcptools"
+	"github.com/jaenster/remote-shell-mcp/internal/privatefs"
 	"github.com/jaenster/remote-shell-mcp/internal/sshx"
 	"github.com/jaenster/remote-shell-mcp/internal/state"
 )
@@ -29,7 +32,7 @@ const (
 	// (the previous default, 7800, is JGroups/JBoss).
 	defaultAddr = "127.0.0.1:0"
 	serverName  = "remote-shell-mcp"
-	serverVer   = "0.1.0"
+	serverVer   = "0.2.2-local"
 )
 
 func main() {
@@ -60,6 +63,10 @@ func main() {
 	}
 	if *handlePath == "" {
 		*handlePath = defHandle
+	}
+	if err := privatefs.Dir(filepath.Dir(*statePath)); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
 	}
 	_ = os.MkdirAll(filepath.Dir(*lockPath), 0o700)
 
@@ -93,6 +100,11 @@ func main() {
 		log.Error("listen", "err", err, "addr", *addr)
 		os.Exit(1)
 	}
+	if tcp, ok := ln.Addr().(*net.TCPAddr); !ok || !tcp.IP.IsLoopback() {
+		ln.Close()
+		log.Error("management daemon must bind loopback")
+		os.Exit(1)
+	}
 	boundAddr := ln.Addr().String()
 
 	if err := daemon.WriteHandle(*handlePath, daemon.Handle{
@@ -113,7 +125,12 @@ func main() {
 	}
 	sshMgr := sshx.NewManager()
 	dkMgr := dockerx.NewManager()
-	st := &mcptools.State{SSH: sshMgr, Docker: dkMgr, Store: store, Log: log, Format: format}
+	ctl, err := control.New(filepath.Join(filepath.Dir(*statePath), "management"), sshMgr)
+	if err != nil {
+		log.Error("management store", "err", err)
+		os.Exit(1)
+	}
+	st := &mcptools.State{Control: ctl, SSH: sshMgr, Docker: dkMgr, Store: store, Log: log, Format: format}
 
 	if snap, err := store.Load(); err != nil {
 		log.Warn("load state", "err", err)
@@ -135,12 +152,30 @@ func main() {
 	)
 	// /rpc is a one-shot JSON-RPC endpoint for the CLI; /sse + /message stay
 	// for the stdio proxy. Both sit behind the same bearer-auth middleware.
+	shutdownCh := make(chan struct{}, 1)
 	mux := http.NewServeMux()
+	mux.HandleFunc("/shutdown", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" {
+			http.Error(w, "POST required", 405)
+			return
+		}
+		w.WriteHeader(202)
+		select {
+		case shutdownCh <- struct{}{}:
+		default:
+		}
+	})
+	mux.HandleFunc("/control", ctl.Handler)
+	mux.HandleFunc("/control/", ctl.Handler)
 	mux.Handle("/rpc", daemon.RPCHandler(mcpServer))
 	mux.Handle("/", sseServer)
 	authed := daemon.AuthMiddleware(token, mux)
+	root := http.NewServeMux()
+	root.HandleFunc("/ui", console.Handler)
+	root.Handle("/ui/assets/", console.Assets())
+	root.Handle("/", authed)
 	httpSrv := &http.Server{
-		Handler: authed,
+		Handler: root,
 		// Defend against slowloris from a local process holding a connection
 		// open without sending headers. SSE handlers explicitly want long-lived
 		// connections, so we don't set ReadTimeout / WriteTimeout (which would
@@ -164,6 +199,8 @@ func main() {
 		if err != nil && err != http.ErrServerClosed {
 			log.Error("server stopped", "err", err)
 		}
+	case <-shutdownCh:
+		log.Info("shutdown requested")
 	case sig := <-sigCh:
 		log.Info("signal received", "sig", sig)
 	}
@@ -177,6 +214,7 @@ func main() {
 	// write of CURRENT state, before we tear sessions down). Order matters:
 	// Stop → CloseAll, never the reverse.
 	st.Stop()
+	ctl.Close()
 	sshMgr.CloseAll()
 	dkMgr.CloseAll()
 	log.Info("shutdown complete")

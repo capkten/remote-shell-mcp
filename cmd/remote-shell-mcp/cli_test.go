@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -12,10 +13,10 @@ func TestSplitKVOp(t *testing.T) {
 	// The four operators in order of length so the parser can't get confused
 	// by a `=` inside a `:=` or `@=`.
 	cases := []struct {
-		in        string
-		key, op   string
-		val       string
-		ok        bool
+		in      string
+		key, op string
+		val     string
+		ok      bool
 	}{
 		{"command=ls", "command", "=", "ls", true},
 		{"timeout_ms:=30000", "timeout_ms", ":=", "30000", true},
@@ -130,14 +131,20 @@ func TestParseKVArgsErrors(t *testing.T) {
 	}{
 		{[]string{"justaword"}, "expected key=value"},
 		{[]string{"x:=not[valid]json"}, "not valid JSON"},
-		{[]string{"x@=/this/path/does/not/exist/we/promise"}, "no such file"},
-		{[]string{"x:@=/this/path/does/not/exist/we/promise"}, "no such file"},
+		{[]string{"x@=/this/path/does/not/exist/we/promise"}, "path"},
+		{[]string{"x:@=/this/path/does/not/exist/we/promise"}, "path"},
 	}
 	for _, c := range cases {
 		t.Run(c.args[0], func(t *testing.T) {
 			_, err := parseKVArgs(c.args)
 			if err == nil {
 				t.Fatalf("expected error for %q", c.args[0])
+			}
+			if strings.Contains(c.args[0], "@=") {
+				if !errors.Is(err, os.ErrNotExist) {
+					t.Fatalf("expected file-not-found: %v", err)
+				}
+				return
 			}
 			if !strings.Contains(err.Error(), c.want) {
 				t.Fatalf("err = %q, want substring %q", err.Error(), c.want)

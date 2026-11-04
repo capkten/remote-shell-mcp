@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"os"
 	"strings"
 
@@ -49,9 +48,7 @@ func (a AuthSpec) Build() ([]ssh.AuthMethod, closerList, error) {
 		if sock == "" {
 			sock = os.Getenv("SSH_AUTH_SOCK")
 		}
-		if sock == "" {
-			return nil, nil, errors.New("ssh-agent requested but neither agent_socket nor SSH_AUTH_SOCK is set")
-		}
+
 		// Allow `~` in the path so callers can pass "~/Library/.../agent.sock"
 		// without expanding it themselves.
 		if strings.HasPrefix(sock, "~/") {
@@ -59,7 +56,7 @@ func (a AuthSpec) Build() ([]ssh.AuthMethod, closerList, error) {
 				sock = home + sock[1:]
 			}
 		}
-		conn, err := net.Dial("unix", sock)
+		conn, err := dialAgent(sock)
 		if err != nil {
 			return nil, nil, fmt.Errorf("dial ssh-agent: %w", err)
 		}
@@ -68,7 +65,7 @@ func (a AuthSpec) Build() ([]ssh.AuthMethod, closerList, error) {
 	}
 
 	if a.KeyPath != "" {
-		data, err := os.ReadFile(a.KeyPath)
+		data, err := os.ReadFile(expandHome(a.KeyPath))
 		if err != nil {
 			closers.Close()
 			// Don't echo the key path back to the MCP client; the file is
@@ -99,7 +96,6 @@ func (a AuthSpec) Build() ([]ssh.AuthMethod, closerList, error) {
 	}
 	return methods, closers, nil
 }
-
 
 // HostKeyAlgorithmsFor returns the host-key algorithm names that the user's
 // known_hosts file has entries for, so we can advertise only those. Without

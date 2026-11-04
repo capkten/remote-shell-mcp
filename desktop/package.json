@@ -1,0 +1,51 @@
+{
+  "name": "remote-shell-desktop",
+  "version": "0.2.2",
+  "private": true,
+  "description": "SSH and Docker shell workspace manager",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "package": "electron-builder --win portable --x64",
+    "prepare:electron": "node node_modules/electron/install.js"
+  },
+  "devDependencies": {
+    "electron": "45.2.2",
+    "electron-builder": "25.1.8"
+  },
+  "dependencies": {
+    "@xterm/addon-fit": "0.10.0",
+    "@xterm/xterm": "5.5.0"
+  },
+  "build": {
+    "appId": "io.capkten.remoteshell",
+    "productName": "Remote Shell",
+    "directories": {
+      "output": "../dist/desktop"
+    },
+    "files": [
+      "main.cjs",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../dev-bin/remote-shell-mcpd.exe",
+        "to": "bin/remote-shell-mcpd.exe"
+      },
+      {
+        "from": "../dev-bin/remote-shell-mcp.exe",
+        "to": "bin/remote-shell-mcp.exe"
+      }
+    ],
+    "win": {
+      "target": "portable",
+      "signAndEditExecutable": false,
+      "icon": "app.ico"
+    },
+    "portable": {
+      "artifactName": "Remote-Shell-0.2.2-Windows-x64.exe"
+    }
+  },
+  "author": "capkten",
+  "license": "MIT"
+}

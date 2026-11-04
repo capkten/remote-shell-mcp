@@ -41,8 +41,9 @@ type Session struct {
 	forwardsMu sync.Mutex
 	forwards   map[string]*Forward
 
-	shellsMu sync.Mutex
-	shells   map[string]*Shell
+	shellOpenMu sync.Mutex
+	shellsMu    sync.Mutex
+	shells      map[string]*Shell
 
 	sftpMu sync.Mutex
 	sftp   *sftp.Client

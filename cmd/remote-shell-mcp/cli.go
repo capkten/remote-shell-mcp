@@ -344,13 +344,13 @@ func parseKVArgs(args []string) (map[string]any, error) {
 		case "@=":
 			data, err := os.ReadFile(v)
 			if err != nil {
-				return nil, fmt.Errorf("arg %s: %v", k, err)
+				return nil, fmt.Errorf("arg %s: %w", k, err)
 			}
 			out[k] = string(data)
 		case ":@=":
 			data, err := os.ReadFile(v)
 			if err != nil {
-				return nil, fmt.Errorf("arg %s: %v", k, err)
+				return nil, fmt.Errorf("arg %s: %w", k, err)
 			}
 			var parsed any
 			if err := json.Unmarshal(data, &parsed); err != nil {

@@ -1,3 +1,10 @@
+> **capkten fork：Windows 图形管理版**
+>
+> 新增服务器、SSH/Docker 工作区、多终端、任务退出码和持久日志管理。
+> 从 [Releases](https://github.com/capkten/remote-shell-mcp/releases) 下载 `Remote-Shell-版本-Windows-x64.exe`，支持加密保存 SSH 密码。
+> 本地 Windows 包和运行方式见 [DEVELOPMENT.md](DEVELOPMENT.md)，验收记录见 [VALIDATION.md](VALIDATION.md)。
+> 原始 MCP 工具与用法保留，下面为上游文档。
+
 # remote-shell-mcp
 
 [![Latest release](https://img.shields.io/github/v/release/jaenster/remote-shell-mcp?logo=github&label=release&color=blue)](https://github.com/jaenster/remote-shell-mcp/releases)

@@ -12,6 +12,7 @@ import (
 )
 
 func RegisterSSHShell(srv *server.MCPServer, st *State) {
+	registerCursor(srv, st)
 	srv.AddTool(mcp.NewTool("ssh_shell_open",
 		mcp.WithDescription("Open a persistent PTY shell on an SSH session. State (cd, env, vim) survives between calls until ssh_shell_close."),
 		mcp.WithString("session_id", mcp.Required(), mcp.Description("Parent SSH session id.")),

@@ -2,7 +2,7 @@ name: test
 
 on:
   push:
-    branches: [main]
+    branches: [main, feat/management-console]
   pull_request:
 
 jobs:

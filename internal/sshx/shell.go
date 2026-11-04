@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/jaenster/remote-shell-mcp/internal/journal"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
 )
@@ -18,6 +19,7 @@ type ShellOptions struct {
 	Cols       int               `json:"cols,omitempty"`
 	Env        map[string]string `json:"env,omitempty"`
 	Command    string            `json:"command,omitempty"`
+	LogPath    string            `json:"-"`
 	BufferSize int               `json:"buffer_size,omitempty"`
 }
 
@@ -33,12 +35,18 @@ type Shell struct {
 
 	wakeCh chan struct{} // capacity 1; pump signals "buffer changed"
 
-	bufMu  sync.Mutex
-	buffer []byte
-	maxBuf int
+	bufMu   sync.Mutex
+	buffer  []byte
+	maxBuf  int
+	history *journal.Buffer
 
-	closed atomic.Bool
-	doneCh chan struct{}
+	closed    atomic.Bool
+	doneCh    chan struct{}
+	doneOnce  sync.Once
+	pumps     sync.WaitGroup
+	exitMu    sync.Mutex
+	exitCode  *int
+	exitError string
 
 	OpenedAt time.Time
 }
@@ -48,6 +56,8 @@ type ShellInfo struct {
 	SessionID  string    `json:"session_id"`
 	OpenedAt   time.Time `json:"opened_at"`
 	BufferSize int       `json:"buffered_bytes"`
+	ExitCode   *int      `json:"exit_code,omitempty"`
+	ExitError  string    `json:"exit_error,omitempty"`
 	Closed     bool      `json:"closed"`
 }
 
@@ -55,7 +65,10 @@ func (s *Shell) Info() ShellInfo {
 	s.bufMu.Lock()
 	size := len(s.buffer)
 	s.bufMu.Unlock()
+	s.exitMu.Lock()
+	defer s.exitMu.Unlock()
 	return ShellInfo{
+		ExitCode: s.exitCode, ExitError: s.exitError,
 		ID:         s.ID,
 		SessionID:  s.SessionID,
 		OpenedAt:   s.OpenedAt,
@@ -128,17 +141,15 @@ func (s *Shell) Close() error {
 	}
 	_ = s.stdin.Close()
 	err := s.session.Close()
-	select {
-	case <-s.doneCh:
-	default:
-		close(s.doneCh)
-	}
 	return err
 }
 
 func (s *Shell) appendBuffer(chunk []byte) {
 	s.bufMu.Lock()
 	defer s.bufMu.Unlock()
+	if s.history != nil {
+		s.history.Append(chunk)
+	}
 	s.buffer = append(s.buffer, chunk...)
 	if s.maxBuf > 0 && len(s.buffer) > s.maxBuf {
 		drop := len(s.buffer) - s.maxBuf
@@ -147,6 +158,20 @@ func (s *Shell) appendBuffer(chunk []byte) {
 }
 
 func (sess *Session) OpenShell(shellID string, opts ShellOptions) (*Shell, error) {
+	sess.shellOpenMu.Lock()
+	defer sess.shellOpenMu.Unlock()
+	if shellID == "" {
+		return nil, errors.New("shell id is required")
+	}
+	if opts.BufferSize < 0 || opts.BufferSize > 8*1024*1024 {
+		return nil, errors.New("buffer_size must be between 0 and 8 MiB")
+	}
+	sess.shellsMu.Lock()
+	_, exists := sess.shells[shellID]
+	sess.shellsMu.Unlock()
+	if exists {
+		return nil, fmt.Errorf("shell %q already exists", shellID)
+	}
 	client, err := sess.getClient()
 	if err != nil {
 		return nil, err
@@ -199,17 +224,6 @@ func (sess *Session) OpenShell(shellID string, opts ShellOptions) (*Shell, error
 		_ = chSess.Close()
 		return nil, err
 	}
-	if opts.Command != "" {
-		if err := chSess.Start(opts.Command); err != nil {
-			_ = chSess.Close()
-			return nil, fmt.Errorf("start command: %w", err)
-		}
-	} else {
-		if err := chSess.Shell(); err != nil {
-			_ = chSess.Close()
-			return nil, fmt.Errorf("start shell: %w", err)
-		}
-	}
 
 	bufSize := opts.BufferSize
 	if bufSize == 0 {
@@ -222,28 +236,36 @@ func (sess *Session) OpenShell(shellID string, opts ShellOptions) (*Shell, error
 		stdin:    stdin,
 		wakeCh:   make(chan struct{}, 1),
 		maxBuf:   bufSize,
+		history:  journal.New(bufSize),
 		doneCh:   make(chan struct{}),
 		OpenedAt: time.Now(),
 	}
 
+	if opts.LogPath != "" {
+		h, e := journal.Open(bufSize, opts.LogPath)
+		if e != nil {
+			_ = sh.Close()
+			return nil, e
+		}
+		sh.history = h
+	}
+	if opts.Command != "" {
+		if err := chSess.Start(opts.Command); err != nil {
+			_ = chSess.Close()
+			sh.history.Close()
+			return nil, fmt.Errorf("start command: %w", err)
+		}
+	} else {
+		if err := chSess.Shell(); err != nil {
+			_ = chSess.Close()
+			sh.history.Close()
+			return nil, fmt.Errorf("start shell: %w", err)
+		}
+	}
+
+	sh.pumps.Add(2)
 	go sh.pumpReader(stdout)
 	go sh.pumpReader(stderr)
-	go func() {
-		_ = chSess.Wait()
-		sh.closed.Store(true)
-		select {
-		case <-sh.doneCh:
-		default:
-			close(sh.doneCh)
-		}
-		// Auto-remove from the parent session so ssh_shell_list doesn't keep
-		// reporting dead shells.
-		sess.shellsMu.Lock()
-		if cur, ok := sess.shells[shellID]; ok && cur == sh {
-			delete(sess.shells, shellID)
-		}
-		sess.shellsMu.Unlock()
-	}()
 
 	sess.shellsMu.Lock()
 	defer sess.shellsMu.Unlock()
@@ -256,10 +278,38 @@ func (sess *Session) OpenShell(shellID string, opts ShellOptions) (*Shell, error
 		return nil, fmt.Errorf("shell %q already exists on session %q", shellID, sess.ID)
 	}
 	sess.shells[shellID] = sh
+	go func() {
+		err := chSess.Wait()
+		sh.pumps.Wait()
+		sh.exitMu.Lock()
+		code := 0
+		if err != nil {
+			code = -1
+			var ex *ssh.ExitError
+			if errors.As(err, &ex) {
+				code = ex.ExitStatus()
+			} else {
+				sh.exitError = err.Error()
+			}
+		}
+		sh.exitCode = &code
+		sh.exitMu.Unlock()
+		sh.closed.Store(true)
+		sh.history.Close()
+		sh.doneOnce.Do(func() { close(sh.doneCh) })
+		if opts.LogPath == "" {
+			sess.shellsMu.Lock()
+			if sess.shells[shellID] == sh {
+				delete(sess.shells, shellID)
+			}
+			sess.shellsMu.Unlock()
+		}
+	}()
 	return sh, nil
 }
 
 func (sh *Shell) pumpReader(r io.Reader) {
+	defer sh.pumps.Done()
 	buf := make([]byte, 4096)
 	for {
 		n, err := r.Read(buf)
@@ -311,3 +361,10 @@ func (sess *Session) ListShells() []ShellInfo {
 	}
 	return out
 }
+
+// ReadCursor is independent of the legacy destructive MCP reader.
+func (s *Shell) ReadCursor(cursor int64) journal.Page { return s.history.Read(cursor) }
+
+func (s *Shell) Done() <-chan struct{} { return s.doneCh }
+
+func (s *Shell) LogSnapshot() ([]byte, error) { return s.history.Snapshot() }

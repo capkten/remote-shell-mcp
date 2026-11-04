@@ -110,14 +110,14 @@ changelog:
 
 release:
   github:
-    owner: jaenster
+    owner: capkten
     name: remote-shell-mcp
   header: |
     ## remote-shell-mcp {{ .Tag }}
 
     Install with:
     ```
-    curl -fsSL https://raw.githubusercontent.com/jaenster/remote-shell-mcp/main/install.sh | sh
+    curl -fsSL https://raw.githubusercontent.com/capkten/remote-shell-mcp/main/install.sh | sh
     ```
 
     Or download the archive for your platform below.

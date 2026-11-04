@@ -3,7 +3,7 @@
 # MCP clients (Claude Code, Claude Desktop, Codex CLI).
 #
 # Usage (one-liner):
-#   irm https://raw.githubusercontent.com/jaenster/remote-shell-mcp/main/install.ps1 | iex
+#   irm https://raw.githubusercontent.com/capkten/remote-shell-mcp/main/install.ps1 | iex
 #
 # Or with flags:
 #   iwr -useb https://.../install.ps1 -OutFile install.ps1
@@ -25,7 +25,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$Repo = 'jaenster/remote-shell-mcp'
+$Repo = 'capkten/remote-shell-mcp'
 
 # --- detect arch -----------------------------------------------------------
 # PROCESSOR_ARCHITECTURE reflects the running shell, not the OS — under WoW64

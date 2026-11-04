@@ -3,6 +3,7 @@ package daemon
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/jaenster/remote-shell-mcp/internal/privatefs"
 	"os"
 	"path/filepath"
 )
@@ -26,15 +27,7 @@ func WriteHandle(path string, h Handle) error {
 	if err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
+	return privatefs.Write(path, data)
 }
 
 func ReadHandle(path string) (Handle, error) {

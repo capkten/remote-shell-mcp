@@ -3,6 +3,7 @@ package daemon
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -24,7 +25,7 @@ func TestWriteReadHandleRoundTrip(t *testing.T) {
 	// Permissions should be 0600 so the bearer token doesn't leak to other
 	// users on multi-user boxes.
 	info, _ := os.Stat(path)
-	if info.Mode().Perm() != 0o600 {
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
 		t.Fatalf("handle perms: got %o want 0600", info.Mode().Perm())
 	}
 }

@@ -27,3 +27,58 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  windows-desktop:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - name: Validate release version
+        shell: pwsh
+        run: |
+          $version = (Get-Content desktop/package.json -Raw | ConvertFrom-Json).version
+          if ($env:GITHUB_REF_NAME -ne "v$version") { throw 'Tag and desktop version differ' }
+      - name: Test and build Windows desktop
+        shell: pwsh
+        run: ./scripts/build-windows.ps1
+      - name: Smoke test portable executable in an isolated profile
+        shell: pwsh
+        run: |
+          $version = (Get-Content desktop/package.json -Raw | ConvertFrom-Json).version
+          $env:REMOTE_SHELL_DESKTOP_DATA = Join-Path $env:RUNNER_TEMP 'remote-shell-smoke'
+          $env:REMOTE_SHELL_DESKTOP_SMOKE = '1'
+          $exe = Join-Path $PWD "dist/desktop/Remote-Shell-$version-Windows-x64.exe"
+          $process = Start-Process -FilePath $exe -PassThru
+          if (-not $process.WaitForExit(120000)) { $process.Kill(); throw 'Desktop smoke timed out' }
+          if ($process.ExitCode -ne 0) { throw 'Desktop smoke failed' }
+          $result = Get-Content (Join-Path $env:REMOTE_SHELL_DESKTOP_DATA 'desktop-smoke.json') -Raw | ConvertFrom-Json
+          if (-not $result.packaged -or $result.title -ne 'Remote Shell') { throw 'Invalid desktop smoke result' }
+          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $(Split-Path $exe -Leaf)" | Set-Content -Encoding ascii dist/desktop/windows-checksums.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: remote-shell-windows-desktop
+          path: |
+            dist/desktop/Remote-Shell-*-Windows-x64.exe
+            dist/desktop/windows-checksums.txt
+          if-no-files-found: error
+
+  publish-desktop:
+    runs-on: ubuntu-latest
+    needs: [goreleaser, windows-desktop]
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: remote-shell-windows-desktop
+          path: desktop-release
+      - name: Attach desktop to release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "$GITHUB_REF_NAME" desktop-release/* --repo "$GITHUB_REPOSITORY"
