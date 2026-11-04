@@ -32,7 +32,7 @@ const (
 	// (the previous default, 7800, is JGroups/JBoss).
 	defaultAddr = "127.0.0.1:0"
 	serverName  = "remote-shell-mcp"
-	serverVer   = "0.2.3-local"
+	serverVer   = "0.2.4-local"
 )
 
 func main() {
