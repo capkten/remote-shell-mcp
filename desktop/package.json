@@ -1,6 +1,6 @@
 {
   "name": "remote-shell-desktop",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "private": true,
   "description": "SSH and Docker shell workspace manager",
   "main": "main.cjs",
@@ -43,7 +43,7 @@
       "icon": "app.ico"
     },
     "portable": {
-      "artifactName": "Remote-Shell-0.2.2-Windows-x64.exe"
+      "artifactName": "Remote-Shell-0.2.3-Windows-x64.exe"
     }
   },
   "author": "capkten",

@@ -5,8 +5,8 @@ package privatefs
 import (
 	"golang.org/x/sys/windows"
 	"path/filepath"
-	"strings"
 	"testing"
+	"unsafe"
 )
 
 func TestOwnerOnlyACL(t *testing.T) {
@@ -36,8 +36,18 @@ func TestOwnerOnlyACL(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		if acl == nil || acl.AceCount != 1 || control&windows.SE_DACL_PROTECTED == 0 || !strings.Contains(sd.String(), user.User.Sid.String()) {
+		if acl == nil || acl.AceCount != 1 || control&windows.SE_DACL_PROTECTED == 0 {
 			t.Fatalf("ACL not owner-only: %s", sd.String())
+		}
+		// SDDL abbreviates well-known RIDs (for example the runner's local
+		// Administrator SID as LA), so compare actual SIDs rather than text.
+		var header *windows.ACCESS_ALLOWED_ACE
+		if e := windows.GetAce(acl, 0, &header); e != nil {
+			t.Fatal(e)
+		}
+		sid := (*windows.SID)(unsafe.Pointer(&header.SidStart))
+		if header.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE || !sid.Equals(user.User.Sid) || header.Mask != windows.GENERIC_ALL && header.Mask != 0x1f01ff {
+			t.Fatalf("ACL grants unexpected access: %s", sd.String())
 		}
 	}
 }

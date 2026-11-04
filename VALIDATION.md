@@ -104,3 +104,7 @@ MCP_CONTAINER_JOB_OK "5c329dcbf321\r\n/app/ai-fs-serving-rust\r\nLinux\r\n"
 Windows 本机临时 SSH 服务回归通过：DPAPI 密文保存、无明文泄漏、列表不返回密文、断开与服务重启后无需再次传密码即可完成 SSH 登录；编辑留空保留密码。原有临时密码、错误密码和 Host Key 拒绝测试保留。未使用真实服务器密码验证。
 
 0.2.2 控制台实际操作确认：密码模式显示 SSH 密码输入框、隐藏私钥路径；截图 `docs/saved-password-form.png`。新版打包目录 Electron 在独立 profile 启动通过（packaged=true），没有替换用户运行中的旧应用。
+
+## 0.2.3 CI ACL test repair
+
+GitHub Windows runner serializes its Administrator SID as SDDL LA. The ACL test now compares binary SIDs and verifies the single allowed ACE mask, rather than matching the numeric SID in SDDL. Production ACL behavior is unchanged. Local Windows ACL regression passed.
