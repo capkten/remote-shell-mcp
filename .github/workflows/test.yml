@@ -2,7 +2,8 @@ name: test
 
 on:
   push:
-    branches: [main, feat/management-console]
+    branches: [main, feat/management-console, feat/direct-target-shell]
+    tags: ["v*"]
   pull_request:
 
 jobs:

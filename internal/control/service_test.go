@@ -95,3 +95,38 @@ func TestOwnerMismatchCannotWrite(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+func TestDirectTargetDoesNotRequireOrPersistWorkspace(t *testing.T) {
+	s, err := New(t.TempDir(), sshx.NewManager())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	call(t, s, "save_target", map[string]any{"target": Target{ID: "gpu", Host: "127.0.0.1"}})
+	w, err := s.directWorkspace("gpu", "", "", " ")
+	if err == nil {
+		t.Fatal("accepted invalid shell", w)
+	}
+	w, err = s.directWorkspace("gpu", "", "", "")
+	if err != nil || w.Target != "gpu" || w.Cwd != "" || w.Shell != "/bin/sh" {
+		t.Fatal(w, err)
+	}
+	w, err = s.directWorkspace("gpu", "/tmp/a' b", "demo", "/bin/bash")
+	if err != nil || w.Container != "demo" {
+		t.Fatal(w, err)
+	}
+	for _, v := range [][4]string{{"missing", "", "", ""}, {"gpu", "C:/local", "", ""}, {"gpu", "/tmp\nother", "", ""}, {"gpu", "", "-bad", ""}, {"gpu", "", "", "/bin/sh;evil"}} {
+		if _, err := s.directWorkspace(v[0], v[1], v[2], v[3]); err == nil {
+			t.Fatal("accepted", v)
+		}
+	}
+	if len(s.config.Workspaces) != 0 {
+		t.Fatal("persisted implicit workspace")
+	}
+	for _, args := range []map[string]string{{"target_id": "gpu", "id": "saved", "owner": "x"}, {"target_id": "gpu"}, {"id": "missing", "cwd": "/tmp", "owner": "x"}} {
+		raw, _ := json.Marshal(args)
+		if _, err := s.Call(context.Background(), "open", raw); err == nil {
+			t.Fatal("accepted ambiguous/incomplete request")
+		}
+	}
+}

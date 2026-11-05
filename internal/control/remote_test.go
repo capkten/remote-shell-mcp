@@ -185,3 +185,39 @@ func waitOutput(t *testing.T, s *Service, id, want string) {
 	b, _ := s.Log(id)
 	t.Fatal(fmt.Sprintf("output missing %q: %q", want, string(b)))
 }
+
+// Read-only direct SSH / Docker acceptance, no saved remote workspace.
+func TestDirectTargetRemote(t *testing.T) {
+	host := os.Getenv("REMOTE_SHELL_TEST_HOST")
+	if host == "" {
+		t.Skip("set REMOTE_SHELL_TEST_HOST")
+	}
+	m := sshx.NewManager()
+	defer m.CloseAll()
+	s, err := New(t.TempDir(), m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	call(t, s, "save_target", map[string]any{"target": Target{ID: "accept", Host: host, User: os.Getenv("REMOTE_SHELL_TEST_USER"), Key: os.Getenv("REMOTE_SHELL_TEST_KEY")}})
+	for _, container := range []string{"", os.Getenv("REMOTE_SHELL_TEST_CONTAINER")} {
+		if container == "" && len(s.runs) > 0 {
+			continue
+		}
+		args := map[string]string{"target_id": "accept", "owner": "direct-test", "command": "hostname; pwd; uname -s", "container": container}
+		r := call(t, s, "run", args).(Run)
+		waitRun(t, s, r.ID)
+		data, err := s.Log(r.ID)
+		if err != nil || !strings.Contains(string(data), "Linux") || !strings.HasPrefix(r.Workspace.Cwd, "/") {
+			t.Fatal(r, string(data), err)
+		}
+		t.Logf("direct container=%q cwd=%q output=%q", container, r.Workspace.Cwd, string(data))
+	}
+	if len(s.config.Workspaces) != 0 {
+		t.Fatal("created saved workspace")
+	}
+	raw, _ := json.Marshal(map[string]string{"target_id": "accept", "owner": "direct-test", "cwd": "/tmp/remote-shell-nonexistent-direct-9edbca", "command": "hostname"})
+	if _, err := s.Call(context.Background(), "run", raw); err == nil {
+		t.Fatal("invalid cwd did not fail")
+	}
+}

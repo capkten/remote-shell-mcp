@@ -12,6 +12,9 @@ func RegisterControl(srv *server.MCPServer, st *State) {
 	for _, op := range []string{"list", "connect", "disconnect", "containers", "open", "run", "read", "write", "resize", "close"} {
 		op := op
 		options := []mcp.ToolOption{}
+		if op == "open" || op == "run" {
+			options = append(options, mcp.WithString("target_id", mcp.Description("Saved SSH target ID; automatically connect, no workspace required. Mutually exclusive with id.")), mcp.WithString("cwd", mcp.Description("Optional remote absolute directory; omitted uses remote default directory.")), mcp.WithString("container", mcp.Description("Optional Docker container on the SSH host.")), mcp.WithString("shell", mcp.Description("/bin/sh (default) or /bin/bash.")))
+		}
 		if op == "connect" {
 			options = append(options, mcp.WithString("password", mcp.Description("Ephemeral SSH password. Prefer entering in the desktop connection dialog; never store in workspace metadata.")))
 		}

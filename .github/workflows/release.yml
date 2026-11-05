@@ -55,7 +55,7 @@ jobs:
           $env:REMOTE_SHELL_DESKTOP_DATA = Join-Path $env:RUNNER_TEMP 'remote-shell-smoke'
           $env:REMOTE_SHELL_DESKTOP_SMOKE = '1'
           $exe = Join-Path $PWD "dist/desktop/Remote-Shell-$version-Windows-x64.exe"
-          $process = Start-Process -FilePath $exe -PassThru
+          $process = Start-Process -FilePath $exe -WindowStyle Hidden -PassThru
           if (-not $process.WaitForExit(120000)) { $process.Kill(); throw 'Desktop smoke timed out' }
           if ($process.ExitCode -ne 0) { throw 'Desktop smoke failed' }
           $result = Get-Content (Join-Path $env:REMOTE_SHELL_DESKTOP_DATA 'desktop-smoke.json') -Raw | ConvertFrom-Json

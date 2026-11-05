@@ -18,6 +18,7 @@ import (
 )
 
 type Target struct {
+	MaxActiveRuns  int    `json:"max_active_runs,omitempty"`
 	PasswordCipher string `json:"password_cipher,omitempty"`
 	HasPassword    bool   `json:"has_password,omitempty"`
 	AuthType       string `json:"auth_type,omitempty"`
@@ -37,9 +38,10 @@ type Workspace struct {
 	Shell     string `json:"shell"`
 }
 type Config struct {
-	Version    int         `json:"version"`
-	Targets    []Target    `json:"targets"`
-	Workspaces []Workspace `json:"workspaces"`
+	MaxActiveRuns int         `json:"max_active_runs,omitempty"`
+	Version       int         `json:"version"`
+	Targets       []Target    `json:"targets"`
+	Workspaces    []Workspace `json:"workspaces"`
 }
 type Run struct {
 	ID          string    `json:"id"`
@@ -219,17 +221,22 @@ func (s *Service) exec(ctx context.Context, t, cmd string) (*sshx.ExecResult, er
 }
 func (s *Service) Call(ctx context.Context, op string, b json.RawMessage) (any, error) {
 	var a struct {
-		Password  string    `json:"password"`
-		ID        string    `json:"id"`
-		Title     string    `json:"title"`
-		Target    Target    `json:"target"`
-		Workspace Workspace `json:"workspace"`
-		Owner     string    `json:"owner"`
-		Command   string    `json:"command"`
-		Data      string    `json:"data"`
-		Cursor    int64     `json:"cursor"`
-		Rows      int       `json:"rows"`
-		Cols      int       `json:"cols"`
+		MaxActiveRuns int       `json:"max_active_runs"`
+		Password      string    `json:"password"`
+		TargetID      string    `json:"target_id"`
+		Cwd           string    `json:"cwd"`
+		Container     string    `json:"container"`
+		Shell         string    `json:"shell"`
+		ID            string    `json:"id"`
+		Title         string    `json:"title"`
+		Target        Target    `json:"target"`
+		Workspace     Workspace `json:"workspace"`
+		Owner         string    `json:"owner"`
+		Command       string    `json:"command"`
+		Data          string    `json:"data"`
+		Cursor        int64     `json:"cursor"`
+		Rows          int       `json:"rows"`
+		Cols          int       `json:"cols"`
 	}
 	if len(b) > 0 {
 		if e := json.Unmarshal(b, &a); e != nil {
@@ -277,12 +284,48 @@ func (s *Service) Call(ctx context.Context, op string, b json.RawMessage) (any, 
 			runs = append(runs, c)
 		}
 		return struct {
-			Config      Config             `json:"config"`
-			Runs        []Run              `json:"runs"`
-			Connections []sshx.SessionInfo `json:"connections"`
-		}{Config{Version: s.config.Version, Targets: publicTargets(s.config.Targets), Workspaces: append([]Workspace(nil), s.config.Workspaces...)}, runs, s.ssh.List()}, nil
+			DirectTargets bool               `json:"direct_targets"`
+			Config        Config             `json:"config"`
+			Runs          []Run              `json:"runs"`
+			Connections   []sshx.SessionInfo `json:"connections"`
+		}{true, Config{MaxActiveRuns: s.defaultLimitLocked(), Version: s.config.Version, Targets: publicTargets(s.config.Targets), Workspaces: append([]Workspace(nil), s.config.Workspaces...)}, runs, s.ssh.List()}, nil
+	case "save_limits":
+		if a.MaxActiveRuns < 0 || a.MaxActiveRuns > 64 || (a.ID == "" && a.MaxActiveRuns == 0) {
+			return nil, errors.New("全局上限须为 1–64；服务器可设为 0 继承全局")
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		old := s.config.MaxActiveRuns
+		index := -1
+		if a.ID != "" {
+			for i := range s.config.Targets {
+				if s.config.Targets[i].ID == a.ID {
+					index = i
+					break
+				}
+			}
+			if index < 0 {
+				return nil, errors.New("服务器不存在")
+			}
+			old = s.config.Targets[index].MaxActiveRuns
+			s.config.Targets[index].MaxActiveRuns = a.MaxActiveRuns
+		} else {
+			s.config.MaxActiveRuns = a.MaxActiveRuns
+		}
+		if e := s.saveLocked(); e != nil {
+			if index < 0 {
+				s.config.MaxActiveRuns = old
+			} else {
+				s.config.Targets[index].MaxActiveRuns = old
+			}
+			return nil, e
+		}
+		return true, nil
 	case "save_target":
 		t := a.Target
+		if t.MaxActiveRuns < 0 || t.MaxActiveRuns > 64 {
+			return nil, errors.New("服务器上限须为 0–64")
+		}
 		t.PasswordCipher = ""
 		t.HasPassword = false
 		switch t.AuthType {
@@ -442,6 +485,19 @@ func (s *Service) Call(ctx context.Context, op string, b json.RawMessage) (any, 
 		}
 		return rows, nil
 	case "open", "run":
+		if a.TargetID != "" {
+			if a.ID != "" {
+				return nil, errors.New("id 与 target_id 不能同时指定")
+			}
+			w, err := s.directWorkspace(a.TargetID, a.Cwd, a.Container, a.Shell)
+			if err != nil {
+				return nil, err
+			}
+			return s.openDestination(ctx, w, a.Owner, a.Title, a.Command, op == "run")
+		}
+		if a.Cwd != "" || a.Container != "" || a.Shell != "" {
+			return nil, errors.New("目录和容器参数需要 target_id，不能覆盖已保存工作区")
+		}
 		return s.open(ctx, a.ID, a.Owner, a.Title, a.Command, op == "run")
 	case "read", "write", "resize", "close":
 		s.mu.Lock()
@@ -502,12 +558,35 @@ func (s *Service) Call(ctx context.Context, op string, b json.RawMessage) (any, 
 	return nil, fmt.Errorf("未知操作 %q", op)
 }
 func (s *Service) open(ctx context.Context, id, owner, title, command string, job bool) (any, error) {
-	if strings.TrimSpace(owner) == "" {
-		return nil, errors.New("请提供 owner 标签，用于防止误操作其他 Shell")
-	}
 	w, e := s.workspace(id)
 	if e != nil {
 		return nil, e
+	}
+	return s.openDestination(ctx, w, owner, title, command, job)
+}
+
+// directWorkspace is ephemeral: saved targets supply credentials; no config is written.
+func (s *Service) directWorkspace(target, cwd, container, shell string) (Workspace, error) {
+	if _, err := s.target(target); err != nil {
+		return Workspace{}, err
+	}
+	if cwd != "" && (!strings.HasPrefix(cwd, "/") || strings.ContainsAny(cwd, "\x00\r\n")) {
+		return Workspace{}, errors.New("cwd 必须是远程绝对目录")
+	}
+	if strings.HasPrefix(container, "-") || strings.ContainsAny(container, "\x00\r\n") {
+		return Workspace{}, errors.New("无效容器标识")
+	}
+	if shell == "" {
+		shell = "/bin/sh"
+	}
+	if shell != "/bin/sh" && shell != "/bin/bash" {
+		return Workspace{}, errors.New("Shell 请选择 /bin/sh 或 /bin/bash")
+	}
+	return Workspace{ID: "server-" + target, Name: target, Target: target, Cwd: cwd, Container: container, Shell: shell}, nil
+}
+func (s *Service) openDestination(ctx context.Context, w Workspace, owner, title, command string, job bool) (any, error) {
+	if strings.TrimSpace(owner) == "" {
+		return nil, errors.New("请提供 owner 标签，用于防止误操作其他 Shell")
 	}
 	if job && strings.TrimSpace(command) == "" {
 		return nil, errors.New("任务命令不能为空")
@@ -539,6 +618,21 @@ func (s *Service) open(ctx context.Context, id, owner, title, command string, jo
 		}
 		containerID = parts[0]
 	}
+	if w.Cwd == "" {
+		probe := "pwd -P"
+		if containerID != "" {
+			probe = "docker exec " + quote(containerID) + " /bin/sh -c " + quote(probe)
+		}
+		result, err := ss.Exec(ctx, probe, sshx.ExecOptions{})
+		if err != nil {
+			return nil, err
+		}
+		cwd := strings.TrimRight(result.Stdout, "\r\n")
+		if result.ExitCode != 0 || !strings.HasPrefix(cwd, "/") || strings.ContainsAny(cwd, "\x00\r\n") {
+			return nil, errors.New("无法确定远端默认目录，不会回退本地")
+		}
+		w.Cwd = cwd
+	}
 	inner := "cd " + quote(w.Cwd) + " && test -x " + quote(w.Shell) + " && pwd -P"
 	check := inner
 	if containerID != "" {
@@ -568,15 +662,9 @@ func (s *Service) open(ctx context.Context, id, owner, title, command string, jo
 		s.mu.Unlock()
 		return nil, errors.New("已保留 100 条运行记录，请删除不需要的历史日志后继续")
 	}
-	active := 0
-	for _, r := range s.runs {
-		if r.Workspace.Target == w.Target && r.Status == "running" {
-			active++
-		}
-	}
-	if active >= 4 {
+	if e := s.checkLimitLocked(w.Target); e != nil {
 		s.mu.Unlock()
-		return nil, errors.New("每服务器最多 4 个活动 Shell/任务，请关闭空闲终端")
+		return nil, e
 	}
 	rid := uuid.NewString()
 	r := &Run{Title: title, ID: rid, Workspace: w, Owner: owner, Kind: "shell", Command: command, ContainerID: containerID, Started: time.Now(), Status: "running"}
@@ -673,4 +761,31 @@ func (s *Service) Close() {
 			return
 		}
 	}
+}
+
+// Limit helpers require s.mu; admission and reservation hold the same lock.
+func (s *Service) defaultLimitLocked() int {
+	if s.config.MaxActiveRuns > 0 {
+		return s.config.MaxActiveRuns
+	}
+	return 4
+}
+func (s *Service) checkLimitLocked(target string) error {
+	limit := s.defaultLimitLocked()
+	for _, t := range s.config.Targets {
+		if t.ID == target && t.MaxActiveRuns > 0 {
+			limit = t.MaxActiveRuns
+			break
+		}
+	}
+	active := 0
+	for _, r := range s.runs {
+		if r.Workspace.Target == target && r.Status == "running" {
+			active++
+		}
+	}
+	if active >= limit {
+		return fmt.Errorf("服务器 %s 活动 Shell/任务已达上限（%d/%d），请关闭空闲终端或调整连接上限", target, active, limit)
+	}
+	return nil
 }

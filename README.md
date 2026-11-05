@@ -195,3 +195,11 @@ MIT. See `LICENSE`.
 ## Status
 
 Built iteratively with [Claude Code](https://claude.com/claude-code) across ~11 rounds of write/test/audit. Each audit round was an independent agent looking for bugs; every round through 11 surfaced real issues that the previous round missed, and all P0/P1 findings are tracked and fixed in-tree.
+
+## Direct saved-target Shells (0.2.5)
+
+`workspace_list` advertises `direct_targets: true`. `workspace_open` / `workspace_run` accept `target_id` instead of a saved workspace `id`, plus optional `cwd`, `container`, and `shell` (`/bin/sh` default, `/bin/bash` optional). The saved target supplies credentials and host-key verification. Connection is automatic; no workspace or target configuration is created. Omitted cwd resolves the remote login directory or Docker exec default directory and pins it in the returned run. Explicit invalid cwd fails without fallback. Existing run IDs, owner checks, cursor logs, concurrency limits and container-ID pinning apply unchanged. Do not specify both id and target_id.
+
+### 活动 Shell / 任务上限
+
+管理页面顶部“连接上限”设置全局默认值（1–64，默认 4）；每张服务器卡片的“连接上限”可单独覆盖，0 表示继承全局。卡片显示当前活动数/有效上限。修改即时生效并持久保存，无需断开连接；降低上限不关闭已有任务，只限制新建。宿主机与其容器按保存的服务器 ID 共用额度，空闲未关闭的 Shell 也计入。SSH 服务端的 MaxSessions 等限制仍独立生效；历史记录总量上限仍为 100。

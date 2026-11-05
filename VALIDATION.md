@@ -108,3 +108,21 @@ Windows 本机临时 SSH 服务回归通过：DPAPI 密文保存、无明文泄�
 ## 0.2.3 CI ACL test repair
 
 GitHub Windows runner serializes its Administrator SID as SDDL LA. The ACL test now compares binary SIDs and verifies the single allowed ACE mask, rather than matching the numeric SID in SDDL. Production ACL behavior is unchanged. Local Windows ACL regression passed.
+
+## 2026-11-05 direct-target candidate 0.2.5
+
+- Added target_id / optional cwd, container, shell to managed workspace_open and workspace_run. No saved workspace is created.
+- Saved SSH authentication, host-key verification, container ID pinning, output cursors, owner tags, per-target concurrency limit and fail-closed execution remain on the existing managed-run path.
+- `go test ./...` and `go vet ./...`: pass. Direct input validation and no implicit workspace persistence covered.
+- DSH integration: official 0.2.2-rc.1 ToolRuntime -> actual stdio MCP -> isolated daemon -> a maintainer SSH host / test container passes. Host cwd resolves to the remote login directory; container explicit /tmp. Saved workspaces null and project environment bindings empty. Wrong cwd and cross-chat write denied. No business file writes.
+- Packaged desktop executable startup tested with isolated REMOTE_SHELL_DESKTOP_DATA and REMOTE_SHELL_DESKTOP_SMOKE=1; desktop-smoke.json confirms packaged=true and title Remote Shell; temporary daemon shuts down.
+- Deployment must update the Desktop executable as well as stable binaries; launching an old portable executable can copy its bundled old binaries back on startup.
+- The above section records pre-release test evidence.
+
+## 0.2.6 configurable active limits (2026-11-05)
+
+- `go test ./...`, `go vet ./...`, JavaScript syntax check: passed.
+- Regression: legacy default 4; global override; per-target inheritance/override; host and containers share quota; completed records excluded; other target unaffected; reducing limit preserves running records; invalid values rejected; restart persistence; failed-save rollback.
+- Isolated browser using candidate daemon: global 8 saved, inherited card 0/8; server override 12 saved, card 0/12. Screenshot: `dist/configurable-limits/limits-ui.png`.
+- Production configuration/binaries not replaced. Real-server high-concurrency and installed Electron interaction not validated in this round. SSH server quotas remain independent.
+- Candidate portable `Remote-Shell-0.2.6-Windows-x64.exe`: isolated Electron startup passed (`packaged: true`, target count 0). SHA256: `3BAA2104559160F7D0B33292E585AC13F4D0431BBBF425DB63A383E87A610764`.
