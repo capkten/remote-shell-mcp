@@ -3,7 +3,22 @@
 源码：capkten/remote-shell-mcp；分支 `feat/management-console`；上游基线 `e2e35f6`。
 本地构建版本 `0.2.0-local`，未提交、推送或发布。
 
-## 使用
+## macOS（Apple Silicon）
+
+在 Apple Silicon Mac 上使用原生终端、Xcode Command Line Tools、Go（版本见 go.mod）和 Node.js 22，运行：
+
+```sh
+./scripts/build-macos.sh
+./scripts/smoke-macos.sh
+```
+
+脚本运行 Go 测试和 vet，构建两个 ARM64 程序，再用 desktop/package.json 指定的 Electron 打包。首次下载需要访问 GitHub Releases，已有官方压缩包可设置 `ELECTRON_ZIP` 为其绝对路径。升级 Electron 时，从对应版本的官方 SHASUMS256.txt 同步 darwin-arm64.zip 的一行到 `desktop/electron-macos.sha256`。
+
+在 `dist/desktop` 中运行 `shasum -a 256 -c macos-checksums.txt` 可校验 ZIP。冒烟测试会在临时目录解压、验证本地签名和架构，启动桌面和后台，检查 MCP 路径与版本并退出。GitHub Actions 的 **macOS Apple Silicon desktop** 任务将 ZIP 和校验文件作为 `remote-shell-macos-arm64` 构件上传。
+
+解压后将 Remote Shell.app 移入“应用程序”。当前运行时要求 macOS 13 或更高版本。构建使用 ad hoc 签名，未做 Apple 公证。数据和 MCP 程序默认保存在 `~/Library/Application Support/RemoteShellDesktop` 下。支持 SSH 私钥、SSH Agent 和临时密码，不能加密保存密码。关闭窗口后可通过 Dock 或菜单栏重新打开。
+
+## Windows 使用
 
 运行 `dist/desktop/Remote-Shell-0.2.0-Windows-x64.exe`，无需安装 Node 或 Go。
 也可运行 `dist/desktop/win-unpacked/Remote Shell.exe`。首次启动添加服务器，再添加工作区。

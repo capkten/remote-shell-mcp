@@ -41,7 +41,7 @@ $('download').onclick=guard(async()=>{const r=await fetch('/control/log/'+encode
 async function scan(id){const v=await api('scan_host',{id});trustID=id;trustKey=v.key;$('fingerprint').textContent=v.address+'\n'+v.fingerprint+'\n'+v.key;$('trustDialog').showModal()}
 $('trust').onclick=guard(async()=>{await api('trust_host',{id:trustID,data:trustKey});$('trustDialog').close();await connectTarget(trustID);await refresh()});
 $('refresh').onclick=guard(refresh);$('allRuns').onchange=render;document.querySelectorAll('[data-dismiss]').forEach(b=>b.onclick=()=>b.closest('dialog').close());
-$('config').onclick=()=>{const v={mcpServers:{'remote-shell':{command:mcp,args:handle?['--handle',handle,'--daemon-binary',mcp.replace(/remote-shell-mcp(?:\.exe)?$/,'remote-shell-mcpd.exe')]:[]}}};$('configText').textContent=JSON.stringify(v,null,2);$('configDialog').showModal()};$('copyConfig').onclick=guard(()=>navigator.clipboard.writeText($('configText').textContent));
+$('config').onclick=()=>{const v={mcpServers:{'remote-shell':{command:mcp,args:handle?['--handle',handle,'--daemon-binary',mcp.replace(/remote-shell-mcp(\.exe)?$/,'remote-shell-mcpd$1')]:[]}}};$('configText').textContent=JSON.stringify(v,null,2);$('configDialog').showModal()};$('copyConfig').onclick=guard(()=>navigator.clipboard.writeText($('configText').textContent));
 $('loginForm').onsubmit=guard(async()=>{token=$('loginForm').elements.token.value;$('loginForm').reset();await refresh();$('loginDialog').close()});
 setInterval(()=>{if(token)poll()},350);setInterval(()=>{if(token)refresh().catch(error)},2500);
 if(token)refresh().catch(error);else $('loginDialog').showModal();
