@@ -1,8 +1,9 @@
-> **capkten fork：Windows 图形管理版**
+> **capkten fork：Windows 和 macOS 图形管理版**
 >
 > 新增服务器、SSH/Docker 工作区、多终端、任务退出码和持久日志管理。
 > 从 [Releases](https://github.com/capkten/remote-shell-mcp/releases) 下载 `Remote-Shell-版本-Windows-x64.exe`，支持加密保存 SSH 密码。
-> 本地 Windows 包和运行方式见 [DEVELOPMENT.md](DEVELOPMENT.md)，验收记录见 [VALIDATION.md](VALIDATION.md)。
+> Apple Silicon Mac 可从 GitHub Actions 的 **macOS Apple Silicon desktop** 运行记录下载 `remote-shell-macos-arm64`，解压其中的 ZIP 后将应用移入“应用程序”。仅本地临时签名，未公证。
+> 本地构建和运行方式见 [DEVELOPMENT.md](DEVELOPMENT.md)，验收记录见 [VALIDATION.md](VALIDATION.md)。
 > 原始 MCP 工具与用法保留，下面为上游文档。
 
 # remote-shell-mcp
